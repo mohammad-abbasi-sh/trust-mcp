@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "trust-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Trust layer for shopping agents: check whether an online store is legit before paying — domain age, DNS, TLS, site-content signals, 0-100 score"
 readme = "README.md"
 license = { text = "PolyForm-Noncommercial-1.0.0" }
