@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trust-mcp"
+version = "0.1.0"
+description = "Trust layer for shopping agents: check whether an online store is legit before paying — domain age, DNS, TLS, site-content signals, 0-100 score"
+readme = "README.md"
+license = { text = "PolyForm-Noncommercial-1.0.0" }
+requires-python = ">=3.10"
+dependencies = [
+    "mcp<2",
+    "httpx>=0.27",
+]
+authors = [{ name = "Mohammad Abbasi" }]
+keywords = ["mcp", "agent", "shopping", "trust", "scam-detection", "ecommerce", "fraud"]
+
+[project.scripts]
+trust-mcp = "trust_mcp.server:main"
+
+[project.urls]
+Homepage = "https://github.com/mohammad-abbasi-sh/trust-mcp"
+Repository = "https://github.com/mohammad-abbasi-sh/trust-mcp"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trust_mcp"]
