@@ -25,6 +25,20 @@ from .scoring import score_signals
 
 _CURRENCY_SYMBOLS = {"$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY"}
 
+EU_COUNTRIES = {
+    "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR",
+    "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK",
+    "SI", "ES", "SE",
+}
+EU_DUTY_RELIEF_EUR = 150.0
+# Approximate EUR value of one unit; labeled approximate wherever used.
+_EUR_RATES = {"EUR": 1.0, "USD": 0.92, "GBP": 1.17, "CHF": 1.05}
+
+
+def _to_eur(amount: float, currency: str | None) -> float | None:
+    rate = _EUR_RATES.get((currency or "").upper())
+    return amount * rate if rate else None
+
 
 def _iter_jsonld(html: str):
     for block in re.findall(
@@ -57,7 +71,8 @@ def extract_offer(html: str) -> dict:
     offer: dict = {
         "price": None, "currency": None, "availability": None,
         "shipping_cost": None, "return_days": None, "returns_accepted": None,
-        "seller_country": None, "evidence": [],
+        "seller_country": None, "duties_included": None,
+        "ships_from_eu": None, "evidence": [],
     }
     for node in _iter_jsonld(html):
         ntype = str(node.get("@type", ""))
@@ -113,6 +128,12 @@ def extract_offer(html: str) -> dict:
             offer["evidence"].append("price from visible page text (low confidence)")
 
     low = html.lower()
+    if re.search(r"duties (and taxes )?(are )?included|import (fees|duties|taxes) included|\bddp\b|delivered duty paid|taxes included at checkout", low):
+        offer["duties_included"] = True
+        offer["evidence"].append("duties/taxes included claimed in page text")
+    if re.search(r"ships from (the )?(eu|europe|germany|netherlands|poland|france|spain|italy|ireland|belgium|austria|czech)", low):
+        offer["ships_from_eu"] = True
+        offer["evidence"].append("ships from within the EU claimed in page text")
     if offer["shipping_cost"] is None and "free shipping" in low:
         offer["shipping_cost"] = 0.0
         offer["evidence"].append("free shipping claimed in page text")
@@ -181,8 +202,25 @@ def evaluate_purchase(offer: dict, seller: dict, constraints: dict) -> dict:
     destination = (constraints.get("destination_country") or "").upper()
     if destination:
         seller_country = (offer.get("seller_country") or "").upper()
-        if seller_country and seller_country == destination:
+        if offer.get("duties_included"):
+            check("import_costs", "met", "Seller states duties/taxes are included (DDP-style)")
+        elif seller_country and seller_country == destination:
             check("import_costs", "met", "Domestic purchase — no import duties expected")
+        elif destination in EU_COUNTRIES and offer.get("ships_from_eu"):
+            check("import_costs", "met", "Ships from within the EU — no import duties expected")
+        elif destination in EU_COUNTRIES and total_known is not None:
+            eur_total = _to_eur(total_known, currency)
+            if eur_total is not None and eur_total <= EU_DUTY_RELIEF_EUR:
+                check("import_costs", "warning",
+                      f"Approx. €{eur_total:.0f} is under the EU €150 customs-duty relief; "
+                      "import VAT may still apply unless the seller collects it at checkout (IOSS)")
+            elif eur_total is not None:
+                check("import_costs", "unknown",
+                      f"Approx. €{eur_total:.0f} exceeds the EU €150 duty relief; "
+                      "customs duty and import VAT are not confirmed on the offer page")
+            else:
+                check("import_costs", "unknown",
+                      f"Destination is {destination}; import duties/taxes are not confirmed on the offer page")
         else:
             check("import_costs", "unknown",
                   f"Destination is {destination}; import duties/taxes are not confirmed on the offer page")
@@ -204,7 +242,7 @@ def evaluate_purchase(offer: dict, seller: dict, constraints: dict) -> dict:
     if offer.get("availability") and "OutOfStock" in str(offer["availability"]):
         check("availability", "unmet", "Offer declares the item out of stock")
 
-    statuses = {c["status"] for c in checks}
+    statuses = {c["status"] for c in checks}  # "warning" is surfaced, never escalates alone
     seller_blocked = any(c["constraint"] == "seller_identity" and c["status"] == "unmet" for c in checks)
     if seller_blocked:
         decision = "do_not_buy"
@@ -219,6 +257,73 @@ def evaluate_purchase(offer: dict, seller: dict, constraints: dict) -> dict:
         "verifiable_total": total_known,
         "currency": currency,
     }
+
+
+_POLICY_PATHS = (
+    "/policies/refund-policy", "/policies/shipping-policy",
+    "/pages/returns", "/pages/return-policy", "/returns",
+    "/pages/shipping", "/pages/shipping-policy",
+)
+
+
+def parse_policy_text(html: str) -> dict:
+    """Extract return-window / shipping facts from a policy page (pure)."""
+    low = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I).lower()
+    out: dict = {}
+    m = re.search(r"(\d{1,3})[- ]day (?:free )?returns?", low) or \
+        re.search(r"return[^.]{0,60}?within (\d{1,3}) days", low) or \
+        re.search(r"(\d{1,3}) days[^.]{0,60}?(?:to (?:start a )?return|return or exchange)", low) or \
+        re.search(r"return window[^.]{0,40}?(\d{1,3}) days", low)
+    if m:
+        out["return_days"] = int(m.group(1))
+        out["returns_accepted"] = int(m.group(1)) > 0
+    elif re.search(r"we accept returns|return or exchange|start a return|returns? (are )?accepted", low):
+        # Acceptance language wins over "non-returnable items" sections,
+        # which list exceptions, not the general policy.
+        out["returns_accepted"] = True
+    elif re.search(r"no returns|all sales final|non[- ]returnable|returns? (are )?not accepted", low):
+        out["returns_accepted"] = False
+        out["return_days"] = 0
+    if "free shipping" in low:
+        out["free_shipping_claimed"] = True
+    if re.search(r"duties (and taxes )?(are )?included|import (fees|duties|taxes) included|\bddp\b", low):
+        out["duties_included"] = True
+    return out
+
+
+def fetch_policy_evidence(domain: str, offer: dict) -> dict:
+    """Fill unknown returns/shipping/duties facts from policy pages."""
+    if (offer.get("returns_accepted") is not None
+            and offer.get("shipping_cost") is not None
+            and offer.get("duties_included")):
+        return offer
+    client = _client(headers={"User-Agent": UA}, follow_redirects=True)
+    try:
+        for path in _POLICY_PATHS:
+            try:
+                resp = client.get(f"https://{domain}{path}")
+            except Exception:
+                continue
+            if resp.status_code >= 400 or len(resp.text) < 500:
+                continue
+            facts = parse_policy_text(resp.text[:800_000])
+            if not facts:
+                continue
+            if offer.get("returns_accepted") is None and "returns_accepted" in facts:
+                offer["returns_accepted"] = facts["returns_accepted"]
+                offer["return_days"] = facts.get("return_days")
+                offer["evidence"].append(f"return terms from policy page {path}")
+            if offer.get("shipping_cost") is None and facts.get("free_shipping_claimed"):
+                offer["shipping_cost"] = 0.0
+                offer["evidence"].append(f"free shipping claimed on policy page {path}")
+            if not offer.get("duties_included") and facts.get("duties_included"):
+                offer["duties_included"] = True
+                offer["evidence"].append(f"duties included stated on policy page {path}")
+            if offer.get("returns_accepted") is not None and offer.get("shipping_cost") is not None:
+                break
+    finally:
+        client.close()
+    return offer
 
 
 def check_purchase(offer_url: str, constraints: dict) -> dict:
@@ -243,10 +348,12 @@ def check_purchase(offer_url: str, constraints: dict) -> dict:
     offer = extract_offer(html) if html else {
         "price": None, "currency": None, "availability": None,
         "shipping_cost": None, "return_days": None, "returns_accepted": None,
-        "seller_country": None, "evidence": [],
+        "seller_country": None, "duties_included": None,
+        "ships_from_eu": None, "evidence": [],
     }
     if fetch_note:
         offer["evidence"].append(fetch_note)
+    offer = fetch_policy_evidence(domain, offer)
 
     _domain, signals = collect_signals(offer_url)
     seller = score_signals(signals)
