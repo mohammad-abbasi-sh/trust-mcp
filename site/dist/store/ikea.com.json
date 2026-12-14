@@ -1,0 +1,65 @@
+{
+  "domain": "ikea.com",
+  "trust_score": 85,
+  "verdict": "legit_likely",
+  "agent_recommendation": "proceed",
+  "signals": [
+    {
+      "signal": "page_returns_missing",
+      "effect": -5,
+      "detail": "No returns/refund policy linked from the homepage"
+    },
+    {
+      "signal": "tls_certificate",
+      "effect": 0,
+      "detail": "TLS check unavailable"
+    },
+    {
+      "signal": "dns_resolves",
+      "effect": 2,
+      "detail": "Domain resolves in DNS"
+    },
+    {
+      "signal": "page_privacy",
+      "effect": 2,
+      "detail": "Site links to a privacy page"
+    },
+    {
+      "signal": "spf_record",
+      "effect": 3,
+      "detail": "Domain publishes an SPF record (mail authentication)"
+    },
+    {
+      "signal": "mx_records",
+      "effect": 4,
+      "detail": "Domain has mail (MX) records — a real business usually does"
+    },
+    {
+      "signal": "homepage_reachable",
+      "effect": 4,
+      "detail": "Homepage reachable (HTTP 200)"
+    },
+    {
+      "signal": "page_contact",
+      "effect": 5,
+      "detail": "Site links to a contact page"
+    },
+    {
+      "signal": "domain_age",
+      "effect": 20,
+      "detail": "Domain registered 11461 days ago (31.4 years)"
+    }
+  ],
+  "returns": {
+    "accepted": null,
+    "days": null
+  },
+  "shipping": {
+    "free_shipping_claimed": false
+  },
+  "duties_included": null,
+  "evidence": [],
+  "checked_at": "2026-12-14T12:50:38.438829+00:00",
+  "disclaimer": "Score summarizes public signals at check time; not a guarantee.",
+  "source": "trust-mcp hub"
+}
