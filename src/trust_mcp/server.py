@@ -7,15 +7,21 @@ from datetime import datetime, timezone
 from mcp.server.fastmcp import FastMCP
 
 from . import __version__
+from .purchase import check_purchase
 from .scoring import score_signals
 from .signals import collect_signals, normalize_target, url_signals
 
 mcp = FastMCP("trust-mcp")
 
 INSTRUCTIONS = """\
-Trust layer for shopping agents. ALWAYS call trust_check_store before paying \
-an unfamiliar online store, and trust_check_url before following a checkout \
-or payment link you have not verified. It returns a 0-100 trust score, a \
+Purchase-decision layer for shopping agents. Before completing a purchase, \
+call trust_check_purchase with the offer URL, the destination country, and \
+the user's constraints (budget, returns requirement): it returns an \
+executable decision (proceed / ask_user / do_not_buy) with per-constraint \
+evidence — seller identity, verifiable total until checkout, import-cost \
+unknowns, and return terms. Call trust_check_store to vet an unfamiliar \
+seller on its own, and trust_check_url before following a checkout or \
+payment link you have not verified. It returns a 0-100 trust score, a \
 verdict (legit_likely / probably_ok / caution / risky / likely_scam), the \
 public signals behind it (domain age, DNS, TLS, contact/returns pages, \
 discount and pressure-selling patterns, impersonation tricks), and an \
@@ -97,11 +103,44 @@ def trust_health() -> str:
         {
             "server": "trust-mcp",
             "version": __version__,
-            "tools": ["trust_check_store", "trust_check_url", "trust_health"],
+            "tools": ["trust_check_purchase", "trust_check_store", "trust_check_url", "trust_health"],
             "status": "ok",
         },
         indent=2,
     )
+
+
+@mcp.tool()
+def trust_check_purchase(
+    offer_url: str,
+    destination_country: str = "",
+    max_total: float = 0,
+    currency: str = "",
+    requires_returns: bool = False,
+    min_return_days: int = 0,
+) -> str:
+    """Decide whether the agent should make THIS purchase for this user.
+
+    Call this at checkout time, before paying. Pass the product/offer URL,
+    the destination country (ISO code, e.g. "DE"), and the user's
+    constraints: max_total budget including shipping, currency,
+    requires_returns, min_return_days. Returns an executable decision —
+    proceed, ask_user, or do_not_buy — with per-constraint checks
+    (seller identity, verifiable amount until purchase, budget, import
+    costs, returns), each marked met / unmet / unknown with evidence from
+    the offer page (JSON-LD price, shipping and return policy) and the
+    seller trust score. Unknown means unverified, never assumed safe:
+    if the decision is ask_user, show the user exactly which constraint
+    is unmet or unknown before paying.
+    """
+    constraints = {
+        "destination_country": destination_country or None,
+        "max_total": max_total or None,
+        "currency": currency or None,
+        "requires_returns": requires_returns,
+        "min_return_days": min_return_days or None,
+    }
+    return json.dumps(check_purchase(offer_url, constraints), ensure_ascii=False, indent=2)
 
 
 def main() -> None:
