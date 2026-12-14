@@ -240,9 +240,10 @@ _SOCIAL = ("instagram.com", "facebook.com", "twitter.com", "x.com", "tiktok.com"
 def html_signals(html: str) -> list[dict]:
     """Trust signals extracted from homepage HTML (pure function, testable)."""
     out: list[dict] = []
-    low = html.lower()
+    visible = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)
+    low = visible.lower()
 
-    hrefs = " ".join(re.findall(r'href=["\']([^"\']+)["\']', low))
+    hrefs = " ".join(re.findall(r'href=["\']([^"\']+)["\']', html.lower()))
     for page, (points, needles) in _TRUST_PAGES.items():
         if any(n in hrefs for n in needles):
             out.append(_sig(f"page_{page}", points, f"Site links to a {page} page"))
@@ -251,9 +252,9 @@ def html_signals(html: str) -> list[dict]:
     if not any(n in hrefs for n in _TRUST_PAGES["returns"][1]):
         out.append(_sig("page_returns_missing", -5, "No returns/refund policy linked from the homepage"))
 
-    if re.search(r"\b\d{1,5}\s+[A-Z][a-z]+\s+(street|st\.|road|rd\.|avenue|ave\.|boulevard|lane|drive)\b", html, re.I):
+    if re.search(r"\b\d{1,5}\s+[A-Z][a-z]+\s+(street|st\.|road|rd\.|avenue|ave\.|boulevard|lane|drive)\b", visible, re.I):
         out.append(_sig("physical_address", 4, "A physical street address appears on the homepage"))
-    if re.search(r"(\+\d{1,3}[\s-]?)?(\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}", html):
+    if re.search(r"(\+\d{1,3}[\s-]?)?(\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}", visible):
         out.append(_sig("phone_number", 3, "A phone number appears on the homepage"))
     if any(s in low for s in _SOCIAL):
         out.append(_sig("social_links", 3, "Site links to social media profiles"))
@@ -282,7 +283,10 @@ def homepage_signals(domain: str, client: httpx.Client | None = None) -> list[di
     own = client is None
     client = client or _client(headers={"User-Agent": UA}, follow_redirects=True)
     try:
-        resp = client.get(f"https://{domain}/")
+        try:
+            resp = client.get(f"https://{domain}/")
+        except Exception:
+            resp = client.get(f"https://{domain}/")  # one retry: flaky fetch != scam signal
         final_host = (resp.url.host or "").lower()
         out: list[dict] = []
         if resp.status_code in (401, 403, 429):
@@ -297,7 +301,7 @@ def homepage_signals(domain: str, client: httpx.Client | None = None) -> list[di
         out.append(_sig("homepage_reachable", 4, f"Homepage reachable (HTTP {resp.status_code})"))
         if registrable_domain(final_host) != registrable_domain(domain):
             out.append(_sig("redirects_elsewhere", -8, f"Homepage redirects to a different domain ({final_host})"))
-        out.extend(html_signals(resp.text[:600_000]))
+        out.extend(html_signals(resp.text[:1_500_000]))
         return out
     except Exception as exc:
         return [_sig("homepage_reachable", -10, f"Homepage could not be fetched ({type(exc).__name__})")]
