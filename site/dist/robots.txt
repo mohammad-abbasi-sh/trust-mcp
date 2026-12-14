@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://trust.mabbasi.ir/sitemap.xml
