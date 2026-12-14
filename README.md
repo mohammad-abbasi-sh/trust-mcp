@@ -74,6 +74,15 @@ MCP client config (Claude Code, Cursor, etc.):
 Then tell your agent: *"Before buying from any store I haven't vouched for,
 check it with trust_check_store and show me the verdict."*
 
+## Architecture: one database, one MCP
+
+No thousands of pages. Agents connect to one MCP; behind it sits one
+database. A fresh store record answers instantly from the database; a
+missing or stale one triggers a live check whose result is saved — every
+agent makes the hub richer for the next. Every check is logged, seeding
+the decision/outcome history (delivered? final amount? return honored?)
+that becomes the hub's moat.
+
 ## Roadmap
 
 - Decision + outcome history: with user consent or commerce partners, learn
