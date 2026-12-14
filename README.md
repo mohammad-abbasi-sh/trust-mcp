@@ -1,17 +1,21 @@
 <!-- mcp-name: io.github.mohammad-abbasi-sh/trust-mcp -->
 
-# trust-mcp — the trust layer agents check before paying
+# trust-mcp — should the agent make this purchase?
 
-Shopping agents can find a product and reach checkout in seconds. What they
-cannot do is *smell* a scam store the way a human does — the too-cheap price,
-the brand name hidden in a subdomain, the domain registered last Tuesday.
+A store trust score is not the decision an agent faces at checkout. Two
+stores can both be legitimate while only one deal fits the user: the $145
+bag with $25 shipping and no returns, or the $160 bag with free shipping
+and 30-day returns — for a user who said "under $170, and I must be able
+to return it", only the second works, and if import costs are unconfirmed
+the agent must know exactly which constraint is still unverified.
 
-**trust-mcp** gives any MCP-capable agent that missing sense. Before paying
-an unfamiliar store, the agent calls one tool and gets a **0–100 trust
-score**, a verdict, every public signal behind it, and a clear
-recommendation: `proceed`, `proceed_with_caution`,
-`ask_user_before_paying`, `do_not_pay_without_user_confirmation`, or
-`do_not_pay`.
+**trust-mcp** is the pre-checkout decision layer. The agent sends the offer
+URL, the destination country, and the user's constraints; it gets back an
+executable decision — `proceed`, `ask_user`, or `do_not_buy` — with
+per-constraint checks (seller identity, verifiable total until purchase,
+budget, import costs, returns), each marked **met / unmet / unknown** with
+evidence from the offer page and the time of the check. Unknown means
+unverified, never assumed safe.
 
 No API keys. No account. Read-only.
 
@@ -19,7 +23,8 @@ No API keys. No account. Read-only.
 
 | Tool | What it does |
 |---|---|
-| `trust_check_store` | Full legitimacy check for a store domain/URL before buying |
+| `trust_check_purchase` | **The checkout decision**: offer URL + destination + user constraints → proceed / ask_user / do_not_buy with evidence |
+| `trust_check_store` | Seller legitimacy check (0–100 score) for a store domain/URL |
 | `trust_check_url` | Same check plus URL-level scam tricks (brand-in-subdomain, punycode lookalikes, IP hosts, shorteners, `@` host hiding, risky TLDs) |
 | `trust_health` | Server name, version, tool list |
 
@@ -69,9 +74,14 @@ check it with trust_check_store and show me the verdict."*
 
 ## Roadmap
 
+- Decision + outcome history: with user consent or commerce partners, learn
+  whether orders actually arrived, what the final amount was, and whether
+  returns were honored — which seller promises hold in practice
 - Price-truth checks (is this discount real?) and valid coupon lookup
-- Merchant verification program (stores prove identity, agents see it)
 - Review-signal aggregation and known-scam blocklist feeds
+
+Built for agent teams: the customer is whoever owns the user's shopping
+experience, so the model stays aligned — sellers cannot buy a better verdict.
 
 ## License
 
