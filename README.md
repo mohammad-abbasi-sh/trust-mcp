@@ -13,9 +13,11 @@ the agent must know exactly which constraint is still unverified.
 URL, the destination country, and the user's constraints; it gets back an
 executable decision — `proceed`, `ask_user`, or `do_not_buy` — with
 per-constraint checks (seller identity, verifiable total until purchase,
-budget, import costs, returns), each marked **met / unmet / unknown** with
-evidence from the offer page and the time of the check. Unknown means
-unverified, never assumed safe.
+budget, import costs, returns), each marked **met / unmet / unknown / warning** with
+evidence from the offer page, the seller's returns/shipping policy pages,
+and the time of the check. Unknown means unverified, never assumed safe;
+a warning (e.g. import VAT may apply under the EU €150 duty relief) is
+surfaced without blocking the purchase.
 
 No API keys. No account. Read-only.
 
