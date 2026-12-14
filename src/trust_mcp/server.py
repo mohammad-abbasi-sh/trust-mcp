@@ -7,9 +7,11 @@ from datetime import datetime, timezone
 from mcp.server.fastmcp import FastMCP
 
 from . import __version__
+from . import db
+from .hub import seller_report
 from .purchase import check_purchase
 from .scoring import score_signals
-from .signals import collect_signals, normalize_target, url_signals
+from .signals import normalize_target
 
 mcp = FastMCP("trust-mcp")
 
@@ -69,8 +71,11 @@ def trust_check_store(store: str) -> str:
     If agent_recommendation is ask_user_before_paying or stronger, do not
     pay until the user has seen the negative signals and confirmed.
     """
-    domain, signals = collect_signals(store)
-    return _report(store, domain, signals)
+    report = seller_report(store)
+    db.log_check("trust_check_store", store, report["domain"],
+                 report["seller"]["agent_recommendation"],
+                 {"score": report["seller"]["score"], "cached": report["cached"]})
+    return _report(store, report["domain"], report["signals"])
 
 
 @mcp.tool()
@@ -84,7 +89,7 @@ def trust_check_url(url: str) -> str:
     Returns the same score/verdict/recommendation shape as trust_check_store.
     """
     domain, _ = normalize_target(url)
-    _domain, signals = collect_signals(url)
+    signals = seller_report(url)["signals"]
     # collect_signals already includes URL signals; keep one copy of each.
     seen: set[tuple[str, str]] = set()
     unique = []
@@ -104,6 +109,7 @@ def trust_health() -> str:
             "server": "trust-mcp",
             "version": __version__,
             "tools": ["trust_check_purchase", "trust_check_store", "trust_check_url", "trust_health"],
+            "database": db.stats(),
             "status": "ok",
         },
         indent=2,
