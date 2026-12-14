@@ -20,8 +20,9 @@ import json
 import re
 from datetime import datetime, timezone
 
-from .signals import _client, _sig, collect_signals, normalize_target, UA
-from .scoring import score_signals
+from . import db
+from .hub import seller_report
+from .signals import _client, normalize_target, UA
 
 _CURRENCY_SYMBOLS = {"$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY"}
 
@@ -355,10 +356,12 @@ def check_purchase(offer_url: str, constraints: dict) -> dict:
         offer["evidence"].append(fetch_note)
     offer = fetch_policy_evidence(domain, offer)
 
-    _domain, signals = collect_signals(offer_url)
-    seller = score_signals(signals)
+    seller = seller_report(offer_url)["seller"]
     result = evaluate_purchase(offer, seller, constraints)
 
+    db.log_check("trust_check_purchase", offer_url, domain, result["decision"],
+                 {"verifiable_total": result["verifiable_total"],
+                  "checks": {c["constraint"]: c["status"] for c in result["checks"]}})
     return {
         "offer_url": offer_url,
         "domain": domain,
